@@ -15,78 +15,59 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-void do_one_thing(int *);
-void do_another_thing(int *);
-void do_wrap_up(int);
-int common = 0; /* A shared variable for two threads */
-int r1 = 0, r2 = 0, r3 = 0;
-pthread_mutex_t mut = PTHREAD_MUTEX_INITIALIZER;
+typedef struct {
+    int value;                 // данные
+    pthread_mutex_t mutex;     // мьютекс (спрятан от потоков)
+} CounterMonitor;
+
+void monitor_init(CounterMonitor *mon) {
+    mon->value = 0;
+    pthread_mutex_init(&mon->mutex, NULL);
+}
+
+void monitor_increment(CounterMonitor *mon) {
+    pthread_mutex_lock(&mon->mutex);  
+    
+    // Критическая секция
+    mon->value++; 
+    
+    pthread_mutex_unlock(&mon->mutex);
+}
+
+int monitor_get_value(CounterMonitor *mon) {
+    pthread_mutex_lock(&mon->mutex);
+    int val = mon->value;
+    pthread_mutex_unlock(&mon->mutex);
+    return val;
+}
+
+void* do_one_thing(void* arg) {
+    CounterMonitor *mon = (CounterMonitor*)arg;
+    for (int i = 0; i < 50; i++) {
+
+
+      monitor_increment(mon); 
+        
+
+      for (unsigned long k = 0; k < 500000; k++); 
+    }
+    return NULL;
+}
 
 int main() {
-  pthread_t thread1, thread2;
+    pthread_t thread1, thread2;
+    CounterMonitor common_mon;
 
-  if (pthread_create(&thread1, NULL, (void *)do_one_thing,
-			  (void *)&common) != 0) {
-    perror("pthread_create");
-    exit(1);
-  }
+    monitor_init(&common_mon); 
 
-  if (pthread_create(&thread2, NULL, (void *)do_another_thing,
-                     (void *)&common) != 0) {
-    perror("pthread_create");
-    exit(1);
-  }
+    // Передаем указатель на монитор в потоки
+    pthread_create(&thread1, NULL, do_one_thing, &common_mon);
+    pthread_create(&thread2, NULL, do_one_thing, &common_mon);
 
-  if (pthread_join(thread1, NULL) != 0) {
-    perror("pthread_join");
-    exit(1);
-  }
+    pthread_join(thread1, NULL);
+    pthread_join(thread2, NULL);
 
-  if (pthread_join(thread2, NULL) != 0) {
-    perror("pthread_join");
-    exit(1);
-  }
+    printf("All done, counter = %d\n", monitor_get_value(&common_mon));
 
-  do_wrap_up(common);
-
-  return 0;
-}
-
-void do_one_thing(int *pnum_times) {
-  int i, j, x;
-  unsigned long k;
-  int work;
-  for (i = 0; i < 50; i++) {
-    // pthread_mutex_lock(&mut);
-    printf("doing one thing\n");
-    work = *pnum_times;
-    printf("counter = %d\n", work);
-    work++; /* increment, but not write */
-    for (k = 0; k < 500000; k++)
-      ;                 /* long cycle */
-    *pnum_times = work; /* write back */
-	// pthread_mutex_unlock(&mut);
-  }
-}
-
-void do_another_thing(int *pnum_times) {
-  int i, j, x;
-  unsigned long k;
-  int work;
-  for (i = 0; i < 50; i++) {
-    // pthread_mutex_lock(&mut);
-    printf("doing another thing\n");
-    work = *pnum_times;
-    printf("counter = %d\n", work);
-    work++; /* increment, but not write */
-    for (k = 0; k < 500000; k++)
-      ;                 /* long cycle */
-    *pnum_times = work; /* write back */
-    // pthread_mutex_unlock(&mut);
-  }
-}
-
-void do_wrap_up(int counter) {
-  int total;
-  printf("All done, counter = %d\n", counter);
+    return 0;
 }
