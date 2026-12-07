@@ -9,25 +9,36 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-#define SERV_PORT 20001
-#define BUFSIZE 1024
-#define SADDR struct sockaddr
-#define SLEN sizeof(struct sockaddr_in)
-
 int main(int argc, char **argv) {
   int sockfd, n;
-  char sendline[BUFSIZE], recvline[BUFSIZE + 1];
   struct sockaddr_in servaddr;
-  struct sockaddr_in cliaddr;
 
-  if (argc != 2) {
-    printf("usage: client <IPaddress of server>\n");
+  /* Изменение: IP, порт и размер буфера принимаются аргументами,
+     поэтому обе стороны UDP-приложения можно запускать с произвольными параметрами. */
+  if (argc < 3 || argc > 4) {
+    printf("usage: udpclient <IPaddress of server> <port> [buffer_size]\n");
     exit(1);
   }
 
+  int port = atoi(argv[2]);
+  int buffer_size = argc == 4 ? atoi(argv[3]) : 1024;
+  if (port < 1 || port > 65535 || buffer_size < 1) {
+    printf("port must be in 1..65535 and buffer_size must be positive\n");
+    exit(1);
+  }
+  char *sendline = malloc((size_t)buffer_size);
+  char *recvline = malloc((size_t)buffer_size + 1);
+  if (sendline == NULL || recvline == NULL) {
+    perror("malloc");
+    free(sendline);
+    free(recvline);
+    exit(1);
+  }
+  /* Конец изменения аргументов UDP-клиента. */
+
   memset(&servaddr, 0, sizeof(servaddr));
   servaddr.sin_family = AF_INET;
-  servaddr.sin_port = htons(SERV_PORT);
+  servaddr.sin_port = htons((unsigned short)port);
 
   if (inet_pton(AF_INET, argv[1], &servaddr.sin_addr) < 0) {
     perror("inet_pton problem");
@@ -40,18 +51,26 @@ int main(int argc, char **argv) {
 
   write(1, "Enter string\n", 13);
 
-  while ((n = read(0, sendline, BUFSIZE)) > 0) {
-    if (sendto(sockfd, sendline, n, 0, (SADDR *)&servaddr, SLEN) == -1) {
+  while ((n = read(0, sendline, buffer_size)) > 0) {
+    if (sendto(sockfd, sendline, n, 0, (struct sockaddr *)&servaddr,
+               sizeof(servaddr)) == -1) {
       perror("sendto problem");
       exit(1);
     }
 
-    if (recvfrom(sockfd, recvline, BUFSIZE, 0, NULL, NULL) == -1) {
+    int received = recvfrom(sockfd, recvline, buffer_size, 0, NULL, NULL);
+    if (received == -1) {
       perror("recvfrom problem");
       exit(1);
     }
 
+    /* Изменение: полученные байты завершаются нулем,
+       чтобы строка корректно выводилась через printf и не читала лишнюю память. */
+    recvline[received] = '\0';
     printf("REPLY FROM SERVER= %s\n", recvline);
+    /* Конец изменения обработки ответа сервера. */
   }
   close(sockfd);
+  free(sendline);
+  free(recvline);
 }
